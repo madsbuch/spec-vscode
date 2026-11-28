@@ -121,8 +121,10 @@ export const ViewState = z.object({
     coverage: z.object({ cited: z.number(), total: z.number() }).optional(),
     breadcrumb: z.array(z.object({ title: z.string(), file: z.string() })),
     figures: z.array(z.object({ src: z.string(), alt: z.string().optional(), caption: z.string().optional() })),
-    /** A shared part's groundwork: what a product must already be like before the part is built. */
-    groundwork: z.array(z.object({ text: z.string(), ways: z.array(z.string()) })),
+    /** It is a shared part's own index.json: the one place groundwork goes. */
+    sharedPart: z.boolean(),
+    /** A shared part's groundwork: what a product must already be like before the part is built. `index` is its place in the file's list. */
+    groundwork: z.array(z.object({ index: z.number().int().min(0), text: z.string(), ways: z.array(z.string()) })),
     related: z.array(RefView),
     incoming: z.array(RefView),
     problems: z.array(z.object({ message: z.string(), line: z.number(), error: z.boolean() })),
@@ -155,6 +157,11 @@ export const Subject = z.union([
 ]);
 export type Subject = z.infer<typeof Subject>;
 
+/** A groundwork item: its place in the file's list, and what it says there. */
+const groundworkAt = { index: z.number().int().min(0), was: z.string() };
+/** One of its known ways: its place in the item's list, and what it says there. */
+const wayAt = { way: z.number().int().min(0), wayWas: z.string() };
+
 export const Op = z.discriminatedUnion("op", [
   z.object({ op: z.literal("setItemText"), field: z.enum(["title", "summary", "description"]), value: z.string() }),
   /** With a reason, a new version; without, a fix of wording. */
@@ -176,6 +183,16 @@ export const Op = z.discriminatedUnion("op", [
   z.object({ op: z.literal("removeRef"), subject: Subject, field: z.enum(["related", "requirements"]), ref: z.string() }),
   z.object({ op: z.literal("deprecate"), subject: Subject, reason: z.string(), replacedBy: z.array(z.string()) }),
   z.object({ op: z.literal("restore"), subject: Subject }),
+  // Groundwork has no id and no history: an edit is just an edit, and removing
+  // one is a delete, since nothing cites it. An item is named by its place in
+  // the file's list and the text it had, so an edit made against a list that has
+  // changed since is refused rather than made to the wrong item.
+  z.object({ op: z.literal("addGroundwork"), text: z.string() }),
+  z.object({ op: z.literal("setGroundwork"), ...groundworkAt, text: z.string() }),
+  z.object({ op: z.literal("removeGroundwork"), ...groundworkAt }),
+  z.object({ op: z.literal("addGroundworkWay"), ...groundworkAt, way: z.string() }),
+  z.object({ op: z.literal("setGroundworkWay"), ...groundworkAt, ...wayAt, text: z.string() }),
+  z.object({ op: z.literal("removeGroundworkWay"), ...groundworkAt, ...wayAt }),
 ]);
 export type Op = z.infer<typeof Op>;
 

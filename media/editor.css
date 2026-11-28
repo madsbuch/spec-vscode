@@ -447,6 +447,23 @@ h2 .note {
 .ways li + li {
   margin-top: 2px;
 }
+.way-remove {
+  margin-left: 4px;
+  padding: 0 4px;
+  color: var(--muted);
+  opacity: 0;
+}
+.ways li:hover .way-remove,
+.way-remove:focus-visible {
+  opacity: 1;
+}
+.way-remove:hover {
+  color: var(--error);
+}
+.groundwork-actions {
+  justify-content: flex-start;
+  margin-top: 4px;
+}
 
 /* Values. */
 .value-line {

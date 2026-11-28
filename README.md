@@ -24,7 +24,12 @@ product specs, and shared specs like [spec-repo](https://github.com/madsbuch/spe
 
   A shared part's page starts with its *groundwork*: what a product must
   already be like before the part is built, each with its known ways to make
-  it true. It is shown, not edited in place; *Open as JSON* edits it.
+  it true. Groundwork has no ids or history and no code cites it, so it is
+  edited plainly in place, with no reason asked: reword an item or a way, add
+  and remove ways, add an item (*Add groundwork*, also on a shared part with
+  none yet), and *Remove* deletes an item rather than deprecating it. The file
+  keeps the smallest form: an item without ways is a plain sentence, and a
+  part without groundwork has no `groundwork` key.
 - **Outline.** A *Spec* view in the activity bar lists the items in their
   order, each with its user stories, requirements and values, and a shared
   part's groundwork, folded, before them. Shared parts show their logo. In a

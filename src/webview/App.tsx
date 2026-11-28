@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ToPage, type Anchor, type ViewState } from "../editor/protocol";
-import { send, ViewContext } from "./bridge";
+import { edit, send, useForm, ViewContext } from "./bridge";
 import { AddEntry, RequirementCard, StoryCard, ValueCard } from "./entries";
 import { Banners, cls, DeprecateForm, Inline, InlineEdit, JsonButton, RefRow, Text } from "./parts";
 
@@ -139,7 +139,7 @@ function Page({ view, reveal, revealGroundwork }: { view: ViewState; reveal: str
         {item.description === undefined ? <span className="placeholder">What this part is, and why it exists</span> : <Text className="description" text={item.description} />}
       </InlineEdit>
 
-      <Groundwork groundwork={item.groundwork} revealed={revealGroundwork} />
+      <Groundwork groundwork={item.groundwork} editable={item.sharedPart && !itemDeprecated} revealed={revealGroundwork} />
 
       <Section title="User stories" entries={view.stories} reveal={reveal} add={itemDeprecated ? null : <AddEntry kind="story" count={view.stories.length} />}>
         {(s) => <StoryCard key={s.id} s={s} revealed={reveal === s.id} />}
@@ -201,39 +201,137 @@ function Page({ view, reveal, revealGroundwork }: { view: ViewState; reveal: str
   );
 }
 
+type GroundworkView = ViewState["item"]["groundwork"][number];
+
 /**
  * A shared part's groundwork: what a product must already be like before the
  * part is built, each like a requirement, with the known ways to make it true
- * quieter under it. Only a shared part has it. Read-only here: it has no id
- * and nothing refers to it, so *Open as JSON* is where it is edited.
+ * quieter under it. Only a shared part has it. It has no id and no history,
+ * and nothing cites it, so it is edited plainly: no reason asked, and removing
+ * one deletes it.
  */
-function Groundwork({ groundwork, revealed }: { groundwork: ViewState["item"]["groundwork"]; revealed: number | undefined }) {
-  if (groundwork.length === 0) return null;
+function Groundwork({ groundwork, editable, revealed }: { groundwork: readonly GroundworkView[]; editable: boolean; revealed: number | undefined }) {
+  if (groundwork.length === 0 && !editable) return null;
   return (
     <section className="groundwork">
       <h2>
         Groundwork
-        <span className="count">{groundwork.length}</span>
+        {groundwork.length > 0 ? <span className="count">{groundwork.length}</span> : null}
       </h2>
       <p className="hint lead">What a product must already be like before this part is built.</p>
       {groundwork.map((g, i) => (
-        <article key={i} id={`groundwork-${i}`} className={cls("entry", revealed === i && "flash")}>
-          <Text className="entry-text" text={g.text} />
-          {g.ways.length > 0 ? (
-            <div className="ways">
-              <div className="ways-label">Known ways</div>
-              <ul>
-                {g.ways.map((way, j) => (
-                  <li key={j}>
-                    <Inline text={way} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </article>
+        <GroundworkCard key={`${g.index}|${g.text}`} g={g} position={i} editable={editable} revealed={revealed === i} />
       ))}
+      {editable ? <AddGroundwork count={groundwork.length} /> : null}
     </section>
+  );
+}
+
+function GroundworkCard({ g, position, editable, revealed }: { g: GroundworkView; position: number; editable: boolean; revealed: boolean }) {
+  const [addingWay, setAddingWay] = useState(false);
+  const at = { index: g.index, was: g.text };
+  const text = <Text className="entry-text" text={g.text} />;
+  return (
+    <article id={`groundwork-${position}`} className={cls("entry groundwork-item", revealed && "flash")}>
+      {editable ? (
+        <InlineEdit value={g.text} formKey={g.text} multiline placeholder="What the app must already be like" onSave={(value) => ({ op: "setGroundwork", ...at, text: value })}>
+          {text}
+        </InlineEdit>
+      ) : (
+        text
+      )}
+      {g.ways.length > 0 || addingWay ? (
+        <div className="ways">
+          <div className="ways-label">Known ways</div>
+          <ul>
+            {g.ways.map((way, j) => (
+              <li key={`${j}|${way}`}>
+                {editable ? (
+                  <InlineEdit value={way} formKey={way} placeholder="A known way to make it true" onSave={(value) => ({ op: "setGroundworkWay", ...at, way: j, wayWas: way, text: value })}>
+                    <Inline text={way} />
+                    <button className="way-remove" title="Remove this way" onClick={() => { edit({ op: "removeGroundworkWay", ...at, way: j, wayWas: way }); }}>
+                      ×
+                    </button>
+                  </InlineEdit>
+                ) : (
+                  <Inline text={way} />
+                )}
+              </li>
+            ))}
+            {addingWay ? (
+              <li>
+                <InlineEdit
+                  value=""
+                  formKey={String(g.ways.length)}
+                  initialOpen
+                  onClose={() => { setAddingWay(false); }}
+                  placeholder="A known way to make it true"
+                  onSave={(way) => ({ op: "addGroundworkWay", ...at, way })}
+                >
+                  {null}
+                </InlineEdit>
+              </li>
+            ) : null}
+          </ul>
+        </div>
+      ) : null}
+      {editable ? (
+        <div className="actions groundwork-actions">
+          {addingWay ? null : (
+            <button className="link" onClick={() => { setAddingWay(true); }}>
+              Add a known way
+            </button>
+          )}
+          <button className="link" title="Delete it from the groundwork. Nothing cites groundwork, so it isn't deprecated; Undo brings it back." onClick={() => { edit({ op: "removeGroundwork", ...at }); }}>
+            Remove
+          </button>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+/** "+ Add groundwork", and the form behind it. */
+function AddGroundwork({ count }: { count: number }) {
+  const form = useForm(String(count));
+  const [text, setText] = useState("");
+  if (!form.open) {
+    return (
+      <button
+        className="add-entry"
+        onClick={() => {
+          setText("");
+          form.setOpen(true);
+        }}
+      >
+        + Add groundwork
+      </button>
+    );
+  }
+  const submit = (): void => {
+    form.submit({ op: "addGroundwork", text });
+  };
+  return (
+    <div className="form add-form">
+      <textarea
+        autoFocus
+        rows={2}
+        value={text}
+        placeholder="What the app must already be like, e.g. “The app keeps its data in one SQLite database per device.”"
+        onChange={(e) => { setText(e.target.value); }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit();
+          else if (e.key === "Escape") form.setOpen(false);
+        }}
+      />
+      <p className="hint">Say what the app must be like, not which part makes it so: any way of making it true will do. Known ways can be added to it after.</p>
+      <div className="form-buttons">
+        <button className="primary" onClick={submit}>
+          Add
+        </button>
+        <button onClick={() => { form.setOpen(false); }}>Cancel</button>
+      </div>
+    </div>
   );
 }
 

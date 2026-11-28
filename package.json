@@ -2,7 +2,7 @@
   "name": "spec-vscode",
   "displayName": "Spec Explorer",
   "description": "Browse a .spec folder, see which requirements the code cites, and move between the two.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "madsbuch",
   "repository": {
     "type": "git",

@@ -1,9 +1,11 @@
 // Edits to an item file, as the spec format wants them made: a change of
 // meaning is a new version with its reason, a changed value keeps what it was,
-// nothing is deleted but deprecated, and no id is used twice. Each takes the
-// file's text and gives the new text, keeping the rest of it as it was.
+// nothing is deleted but deprecated, and no id is used twice. Groundwork is the
+// exception: it has no id and nothing cites it, so it is edited and removed
+// plainly. Each takes the file's text and gives the new text, keeping the rest
+// of it as it was.
 import { applyEdits, modify, type JSONPath } from "jsonc-parser/lib/esm/main.js";
-import { parseItemFile, type ItemDoc } from "../model/schemas";
+import { parseItemFile, type Groundwork, type ItemDoc } from "../model/schemas";
 import { ValueType, type Op, type Scalar, type Subject } from "./protocol";
 
 export interface EditContext {
@@ -17,10 +19,11 @@ export type EditResult = { readonly text: string } | { readonly error: string };
 
 // Where a key goes among the others, in the order the format's examples use.
 const KEY_ORDER: Record<string, readonly string[]> = {
-  item: ["$schema", "title", "summary", "shared", "order", "deprecation", "description", "stories", "requirements", "values", "figures", "related", "imports"],
+  item: ["$schema", "title", "summary", "shared", "order", "deprecation", "description", "groundwork", "stories", "requirements", "values", "figures", "related", "imports"],
   stories: ["id", "as", "want", "soThat", "requirements", "related", "deprecation"],
   requirements: ["id", "text", "level", "version", "history", "related", "deprecation"],
   values: ["id", "type", "value", "unit", "dark", "description", "related", "history", "deprecation"],
+  groundwork: ["text", "ways"],
 };
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -93,20 +96,31 @@ function checkNewId(id: string, ctx: EditContext, doc: ItemDoc): string | undefi
 }
 
 /** Appends an entry to a list, creating the list where the format puts it. */
-function append(text: string, key: ListKey, entry: Record<string, unknown>): string {
+function append(text: string, key: ListKey | "groundwork", entry: unknown): string {
   const count = countRaw(text, key);
   if (count === undefined) return set(text, [key], [entry]);
   return set(text, [key, count], entry, true);
 }
 
 /** How many entries a list has in the text, also ones that don't fit; undefined when there's no list. */
-function countRaw(text: string, key: ListKey): number | undefined {
+function countRaw(text: string, key: ListKey | "groundwork"): number | undefined {
   const tree = parseItemFile(text).tree;
   const list = tree?.children?.find((p) => p.children?.[0]?.value === key)?.children?.[1];
   return list?.type === "array" ? (list.children?.length ?? 0) : undefined;
 }
 
 const trimmed = (s: string): string => s.trim();
+
+/** A groundwork item as the smallest JSON: a sentence on its own, or with its known ways. */
+const groundworkJson = (text: string, ways: readonly string[]): unknown => (ways.length === 0 ? text : { text, ways });
+
+/** The groundwork item at `index` in the file, if it still says `was` there. */
+function groundworkAt(doc: ItemDoc, index: number, was: string): Groundwork | undefined {
+  const found = doc.groundwork?.find((g) => g.index === index);
+  return found === undefined || found.value.text !== was ? undefined : found.value;
+}
+
+const groundworkMoved: EditResult = { error: "That groundwork has changed in the file since the page showed it. Look again, and edit it there." };
 
 export function applyOp(text: string, op: Op, ctx: EditContext): EditResult {
   const { doc, issues } = parseItemFile(text);
@@ -251,6 +265,62 @@ export function applyOp(text: string, op: Op, ctx: EditContext): EditResult {
       const at = find(doc, op.subject);
       if (at === undefined) return notFound(op.subject);
       return { text: set(text, [...at.path, "deprecation"], undefined) };
+    }
+
+    case "addGroundwork": {
+      if (doc.shared === undefined) return { error: "Only a shared part has groundwork." };
+      const body = trimmed(op.text);
+      if (body === "") return { error: "Groundwork says what the app must already be like." };
+      if (doc.groundwork?.some((g) => g.value.text === body) === true) return { error: "That is already in the groundwork." };
+      if (doc.groundwork === undefined) return { text: set(text, ["groundwork"], [body]) };
+      if (countRaw(text, "groundwork") === undefined) return { error: "groundwork in the file isn't a list. Fix it as JSON first." };
+      return { text: append(text, "groundwork", body) };
+    }
+
+    case "setGroundwork": {
+      const g = groundworkAt(doc, op.index, op.was);
+      if (g === undefined) return groundworkMoved;
+      const body = trimmed(op.text);
+      if (body === "") return { error: "Groundwork says what the app must already be like. To drop it, remove it." };
+      if (body === g.text) return { text };
+      const base: JSONPath = ["groundwork", op.index];
+      return { text: g.ways.length === 0 ? set(text, base, body) : set(text, [...base, "text"], body) };
+    }
+
+    case "removeGroundwork": {
+      if (groundworkAt(doc, op.index, op.was) === undefined) return groundworkMoved;
+      // The last one takes the list with it: an empty groundwork isn't written.
+      const last = (countRaw(text, "groundwork") ?? 0) <= 1;
+      return { text: set(text, last ? ["groundwork"] : ["groundwork", op.index], undefined) };
+    }
+
+    case "addGroundworkWay": {
+      const g = groundworkAt(doc, op.index, op.was);
+      if (g === undefined) return groundworkMoved;
+      const way = trimmed(op.way);
+      if (way === "") return { error: "A known way says how to make it true." };
+      if (g.ways.includes(way)) return { error: "That way is already listed." };
+      const base: JSONPath = ["groundwork", op.index];
+      // The first way turns the sentence into { text, ways }.
+      if (g.ways.length === 0) return { text: set(text, base, groundworkJson(g.text, [way])) };
+      return { text: set(text, [...base, "ways", g.ways.length], way, true) };
+    }
+
+    case "setGroundworkWay":
+    case "removeGroundworkWay": {
+      const g = groundworkAt(doc, op.index, op.was);
+      if (g?.ways[op.way] !== op.wayWas) return groundworkMoved;
+      const base: JSONPath = ["groundwork", op.index];
+      if (op.op === "removeGroundworkWay") {
+        // Without its last way, it is a sentence again.
+        if (g.ways.length === 1) return { text: set(text, base, groundworkJson(g.text, [])) };
+        return { text: set(text, [...base, "ways", op.way], undefined) };
+      }
+      const way = trimmed(op.text);
+      if (way === "") return { error: "A known way says how to make it true. To drop it, remove it." };
+      if (way === op.wayWas) return { text };
+      if (g.ways.includes(way)) return { error: "That way is already listed." };
+      return { text: set(text, [...base, "ways", op.way], way) };
     }
   }
 }

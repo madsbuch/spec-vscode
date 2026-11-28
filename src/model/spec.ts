@@ -33,6 +33,8 @@ export interface Problem {
 
 /** What a product must already be like before a shared part is built, with known ways to make it true. */
 export interface GroundworkItem {
+  /** Its place in the file's list, which edits name it by: it has no id. */
+  readonly index: number;
   readonly text: string;
   readonly ways: readonly string[];
   /** The whole item in the file. */
@@ -203,7 +205,7 @@ export function loadSpec(dir: string, files: readonly SpecFile[], exists: (path:
       shared: doc.shared,
       logo: doc.shared?.logo !== undefined && exists(join(dir, doc.shared.logo)) ? join(dir, doc.shared.logo) : undefined,
       figures: doc.figures.map((f) => f.value),
-      groundwork: sharedPart ? (doc.groundwork ?? []).map((g) => ({ text: g.value.text, ways: g.value.ways, range: whole(["groundwork", g.index]) })) : [],
+      groundwork: sharedPart ? (doc.groundwork ?? []).map((g) => ({ index: g.index, text: g.value.text, ways: g.value.ways, range: whole(["groundwork", g.index]) })) : [],
       folder,
       part: id.includes("/") || folder ? partOf(id) : "",
       titleSpan: span(["title"]),

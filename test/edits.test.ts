@@ -136,6 +136,108 @@ describe("values, stories, references", () => {
   });
 });
 
+describe("groundwork", () => {
+  const chat = {
+    $schema: "x",
+    title: "Chat",
+    shared: { id: "chat" },
+    description: "Talking.",
+    groundwork: ["The app has settings.", { text: "Rows have random ids.", ways: ["UUIDv7", "migrated integer keys"] }],
+    requirements: [{ id: "chat.MSG-1", text: "A message is sent." }],
+  };
+  const part = file(chat);
+  const first = { index: 0, was: "The app has settings." };
+  const second = { index: 1, was: "Rows have random ids." };
+
+  test("a new item goes at the end, as a sentence", () => {
+    const out = run(part, { op: "addGroundwork", text: "  The app can show a notification.  " });
+    expect(read(out)).toMatchObject({ groundwork: ["The app has settings.", {}, "The app can show a notification."] });
+    expect(fails(part, { op: "addGroundwork", text: " " })).toContain("Groundwork says");
+    expect(fails(part, { op: "addGroundwork", text: "The app has settings." })).toContain("already");
+  });
+
+  test("the first item makes the list, after the description and before the entries", () => {
+    const bare = file({ title: "Sync", shared: { id: "sync" }, description: "Syncing.", stories: [], requirements: [] });
+    const out = run(bare, { op: "addGroundwork", text: "The app has settings." });
+    expect(read(out)).toMatchObject({ groundwork: ["The app has settings."] });
+    expect(out.indexOf('"description"')).toBeLessThan(out.indexOf('"groundwork"'));
+    expect(out.indexOf('"groundwork"')).toBeLessThan(out.indexOf('"stories"'));
+    expect(out).toBe(file({ title: "Sync", shared: { id: "sync" }, description: "Syncing.", groundwork: ["The app has settings."], stories: [], requirements: [] }));
+  });
+
+  test("only a shared part gets groundwork", () => {
+    expect(fails(pairing, { op: "addGroundwork", text: "The app has settings." })).toContain("Only a shared part");
+  });
+
+  test("editing an item's text keeps its form", () => {
+    let out = run(part, { op: "setGroundwork", ...first, text: "The app has a settings screen." });
+    expect(read(out)).toMatchObject({ groundwork: ["The app has a settings screen.", {}] });
+    out = run(part, { op: "setGroundwork", ...second, text: "Rows have ids no two devices both make." });
+    expect(read(out)).toMatchObject({ groundwork: ["The app has settings.", { text: "Rows have ids no two devices both make.", ways: ["UUIDv7", "migrated integer keys"] }] });
+    expect(run(part, { op: "setGroundwork", ...first, text: "The app has settings. " })).toBe(part);
+    expect(fails(part, { op: "setGroundwork", ...first, text: "" })).toContain("remove it");
+  });
+
+  test("an edit made against groundwork that has changed since is refused", () => {
+    expect(fails(part, { op: "setGroundwork", index: 0, was: "Something else.", text: "x" })).toContain("changed");
+    expect(fails(part, { op: "removeGroundwork", index: 5, was: "The app has settings." })).toContain("changed");
+    expect(fails(part, { op: "removeGroundworkWay", ...second, way: 0, wayWas: "UUIDv4" })).toContain("changed");
+  });
+
+  test("an item is removed, not deprecated", () => {
+    const out = run(part, { op: "removeGroundwork", ...first });
+    expect(read(out)).toMatchObject({ groundwork: [{ text: "Rows have random ids." }] });
+    expect(out).not.toContain("deprecation");
+    expect(out).not.toContain("The app has settings.");
+  });
+
+  test("removing the last item removes the list", () => {
+    let out = run(part, { op: "removeGroundwork", ...first });
+    out = run(out, { op: "removeGroundwork", index: 0, was: "Rows have random ids." });
+    expect(out).not.toContain("groundwork");
+    expect(out).toBe(file({ $schema: chat.$schema, title: chat.title, shared: chat.shared, description: chat.description, requirements: chat.requirements }));
+  });
+
+  test("a first way turns the sentence into { text, ways }", () => {
+    const out = run(part, { op: "addGroundworkWay", ...first, way: " a settings table " });
+    expect(read(out)).toMatchObject({ groundwork: [{ text: "The app has settings.", ways: ["a settings table"] }, {}] });
+    // Written in the file's own style.
+    expect(out).toContain('    {\n      "text": "The app has settings.",\n      "ways": [\n        "a settings table"\n      ]\n    },');
+  });
+
+  test("a further way goes at the end of the ways", () => {
+    const out = run(part, { op: "addGroundworkWay", ...second, way: "UUIDv4" });
+    expect(read(out)).toMatchObject({ groundwork: ["The app has settings.", { ways: ["UUIDv7", "migrated integer keys", "UUIDv4"] }] });
+    expect(fails(part, { op: "addGroundworkWay", ...second, way: "UUIDv7" })).toContain("already");
+    expect(fails(part, { op: "addGroundworkWay", ...second, way: "" })).toContain("known way");
+  });
+
+  test("editing a way", () => {
+    const out = run(part, { op: "setGroundworkWay", ...second, way: 1, wayWas: "migrated integer keys", text: "integer keys migrated to random ids" });
+    expect(read(out)).toMatchObject({ groundwork: ["The app has settings.", { ways: ["UUIDv7", "integer keys migrated to random ids"] }] });
+    expect(fails(part, { op: "setGroundworkWay", ...second, way: 1, wayWas: "migrated integer keys", text: "UUIDv7" })).toContain("already");
+    expect(fails(part, { op: "setGroundworkWay", ...second, way: 1, wayWas: "migrated integer keys", text: " " })).toContain("remove it");
+  });
+
+  test("removing a way, and the last way turns it back into a sentence", () => {
+    let out = run(part, { op: "removeGroundworkWay", ...second, way: 0, wayWas: "UUIDv7" });
+    expect(read(out)).toMatchObject({ groundwork: ["The app has settings.", { text: "Rows have random ids.", ways: ["migrated integer keys"] }] });
+    out = run(out, { op: "removeGroundworkWay", ...second, way: 0, wayWas: "migrated integer keys" });
+    expect(out).toBe(file({ ...chat, groundwork: ["The app has settings.", "Rows have random ids."] }));
+  });
+
+  test("adding a way and removing it again gives the file back", () => {
+    const out = run(part, { op: "addGroundworkWay", ...first, way: "a settings table" });
+    expect(run(out, { op: "removeGroundworkWay", ...first, way: 0, wayWas: "a settings table" })).toBe(part);
+  });
+
+  test("a file indented with four spaces stays so", () => {
+    const four = `${JSON.stringify({ title: "Chat", shared: { id: "chat" }, groundwork: ["One."] }, null, 4)}\n`;
+    const out = run(four, { op: "addGroundworkWay", index: 0, was: "One.", way: "a way" });
+    expect(out).toBe(`${JSON.stringify({ title: "Chat", shared: { id: "chat" }, groundwork: [{ text: "One.", ways: ["a way"] }] }, null, 4)}\n`);
+  });
+});
+
 describe("helpers", () => {
   test("ids", () => {
     expect(nextId("SYN-", ["SYN-1", "SYN-29", "SYN-3", "SYNC-40", "tandem.SYN-50"])).toBe("SYN-30");
