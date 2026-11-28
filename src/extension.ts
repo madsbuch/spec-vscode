@@ -1,10 +1,11 @@
 import * as vscode from "vscode";
 import { citationLocation, toRange } from "./describe";
+import { entryAnchor } from "./editor/protocol";
 import { activeSpecEditorFile, SpecEditorProvider, VIEW_TYPE } from "./editor/provider";
 import { startDiagnostics } from "./diagnostics";
 import { registerLanguage } from "./language";
 import { breadcrumb, formatValue, type Entry } from "./model/spec";
-import { EntryNode, SpecTree } from "./tree";
+import { EntryNode, GroundworkItemNode, SpecTree } from "./tree";
 import { SpecWorkspace, type FolderState } from "./workspace";
 
 const ENTRY_ICONS = { story: "person", requirement: "law", value: "symbol-constant" } as const;
@@ -39,7 +40,7 @@ export function activate(context: vscode.ExtensionContext): void {
       matchOnDescription: true,
       matchOnDetail: true,
     });
-    if (pick !== undefined) await editor.open(pick.entry.item.file, pick.entry.id);
+    if (pick !== undefined) await editor.open(pick.entry.item.file, entryAnchor(pick.entry.id));
   };
 
   const findCitations = async (node: unknown): Promise<void> => {
@@ -77,9 +78,11 @@ export function activate(context: vscode.ExtensionContext): void {
       webviewOptions: { retainContextWhenHidden: true },
       supportsMultipleEditorsPerDocument: false,
     }),
-    vscode.commands.registerCommand("specExplorer.reveal", async (file: unknown, entryId: unknown) => {
+    // At an entry by its id, or at a groundwork item by its place in the list.
+    vscode.commands.registerCommand("specExplorer.reveal", async (file: unknown, entryId: unknown, groundwork: unknown) => {
       if (typeof file !== "string") return;
-      await editor.open(file, typeof entryId === "string" ? entryId : undefined);
+      if (typeof groundwork === "number" && Number.isInteger(groundwork) && groundwork >= 0) await editor.open(file, { kind: "groundwork", index: groundwork });
+      else await editor.open(file, entryAnchor(typeof entryId === "string" ? entryId : undefined));
     }),
     vscode.commands.registerCommand("specExplorer.openAsJson", async () => {
       const uri = activeSpecEditorFile();
@@ -91,7 +94,10 @@ export function activate(context: vscode.ExtensionContext): void {
       const selection = vscode.window.activeTextEditor?.document.uri.fsPath === target.fsPath ? vscode.window.activeTextEditor.selection.active.line : undefined;
       const state = ws.stateFor(target);
       const node = state === undefined || selection === undefined ? undefined : tree.nodeAt(state, target.fsPath, selection);
-      await editor.open(target.fsPath, node instanceof EntryNode ? node.entry.id : undefined);
+      await editor.open(
+        target.fsPath,
+        node instanceof EntryNode ? entryAnchor(node.entry.id) : node instanceof GroundworkItemNode ? { kind: "groundwork", index: node.index } : undefined,
+      );
     }),
     vscode.commands.registerCommand("specExplorer.refresh", () => ws.reloadAll()),
     vscode.commands.registerCommand("specExplorer.goToId", goToId),

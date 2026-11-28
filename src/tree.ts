@@ -1,7 +1,8 @@
 // The spec as an outline: items in their order, each with its stories,
-// requirements and values, and how much of it the code cites.
+// requirements and values, a shared part's groundwork before them, and how
+// much of it the code cites.
 import * as vscode from "vscode";
-import { coverageOf, describeEntry, describeItem } from "./describe";
+import { coverageOf, describeEntry, describeGroundwork, describeItem } from "./describe";
 import { deprecationOf, formatValue, waiverOf, type Entry, type SpecItem } from "./model/spec";
 import type { FolderState, SpecWorkspace } from "./workspace";
 
@@ -19,7 +20,24 @@ export class EntryNode {
   ) {}
 }
 
-export type SpecNode = ItemNode | EntryNode;
+/** A shared part's groundwork, as one folded node. */
+export class GroundworkNode {
+  constructor(
+    readonly state: FolderState,
+    readonly item: SpecItem,
+  ) {}
+}
+
+/** One item of a shared part's groundwork; it has no id, only its place in the list. */
+export class GroundworkItemNode {
+  constructor(
+    readonly state: FolderState,
+    readonly item: SpecItem,
+    readonly index: number,
+  ) {}
+}
+
+export type SpecNode = ItemNode | EntryNode | GroundworkNode | GroundworkItemNode;
 
 const VALUE_ICONS: Record<string, string> = {
   color: "symbol-color",
@@ -37,6 +55,8 @@ const icon = (name: string, color?: string): vscode.ThemeIcon =>
 function nodeId(node: SpecNode): string {
   const folder = node.state.folder.uri.toString();
   if (node instanceof ItemNode) return `${folder}|${node.item.id}`;
+  if (node instanceof GroundworkNode) return `${folder}|${node.item.id}|groundwork`;
+  if (node instanceof GroundworkItemNode) return `${folder}|${node.item.id}|groundwork:${node.index}`;
   // An id can be used twice in a broken spec; the tree needs its nodes apart.
   return `${folder}|${node.entry.item.id}#${node.entry.item.entries.indexOf(node.entry)}:${node.entry.id}`;
 }
@@ -59,8 +79,11 @@ export class SpecTree implements vscode.TreeDataProvider<SpecNode>, vscode.Dispo
 
   getChildren(node?: SpecNode): SpecNode[] {
     if (node === undefined) return this.ws.all.map((state) => new ItemNode(state, state.spec.root));
-    if (node instanceof EntryNode) return [];
+    if (node instanceof EntryNode || node instanceof GroundworkItemNode) return [];
+    if (node instanceof GroundworkNode) return node.item.groundwork.map((_, i) => new GroundworkItemNode(node.state, node.item, i));
     return [
+      // What the product must be like first, before what the part asks of it, as on the part's page.
+      ...(node.item.groundwork.length > 0 ? [new GroundworkNode(node.state, node.item)] : []),
       ...node.item.entries.map((entry) => new EntryNode(node.state, entry)),
       ...node.item.children.map((child) => new ItemNode(node.state, child)),
     ];
@@ -68,21 +91,53 @@ export class SpecTree implements vscode.TreeDataProvider<SpecNode>, vscode.Dispo
 
   getParent(node: SpecNode): SpecNode | undefined {
     if (node instanceof EntryNode) return new ItemNode(node.state, node.entry.item);
+    if (node instanceof GroundworkNode) return new ItemNode(node.state, node.item);
+    if (node instanceof GroundworkItemNode) return new GroundworkNode(node.state, node.item);
     const parent = node.item.parent;
     return parent === undefined ? undefined : new ItemNode(node.state, parent);
   }
 
   getTreeItem(node: SpecNode): vscode.TreeItem {
-    return node instanceof ItemNode ? this.itemTreeItem(node) : this.entryTreeItem(node);
+    if (node instanceof ItemNode) return this.itemTreeItem(node);
+    if (node instanceof EntryNode) return this.entryTreeItem(node);
+    if (node instanceof GroundworkNode) return this.groundworkTreeItem(node);
+    return this.groundworkItemTreeItem(node);
   }
 
   resolveTreeItem(treeItem: vscode.TreeItem, node: SpecNode): vscode.TreeItem {
-    treeItem.tooltip = node instanceof ItemNode ? describeItem(this.ws, node.state, node.item) : describeEntry(this.ws, node.state, node.entry);
+    if (node instanceof ItemNode) treeItem.tooltip = describeItem(this.ws, node.state, node.item);
+    else if (node instanceof EntryNode) treeItem.tooltip = describeEntry(this.ws, node.state, node.entry);
+    else if (node instanceof GroundworkItemNode) {
+      const g = node.item.groundwork[node.index];
+      if (g !== undefined) treeItem.tooltip = describeGroundwork(g);
+    }
     return treeItem;
   }
 
+  private groundworkTreeItem(node: GroundworkNode): vscode.TreeItem {
+    const t = new vscode.TreeItem("Groundwork", vscode.TreeItemCollapsibleState.Collapsed);
+    t.id = nodeId(node);
+    t.contextValue = "groundwork";
+    t.description = String(node.item.groundwork.length);
+    t.tooltip = "What a product must already be like before this part is built.";
+    t.iconPath = icon("layers");
+    return t;
+  }
+
+  private groundworkItemTreeItem(node: GroundworkItemNode): vscode.TreeItem {
+    const g = node.item.groundwork[node.index];
+    const t = new vscode.TreeItem(g?.text ?? "", vscode.TreeItemCollapsibleState.None);
+    t.id = nodeId(node);
+    t.contextValue = "groundworkItem";
+    const ways = g?.ways.length ?? 0;
+    if (ways > 0) t.description = ways === 1 ? "1 known way" : `${ways} known ways`;
+    t.iconPath = icon("circle-small");
+    t.command = { title: "Open", command: "specExplorer.reveal", arguments: [node.item.file, undefined, node.index] };
+    return t;
+  }
+
   private itemTreeItem({ state, item }: ItemNode): vscode.TreeItem {
-    const empty = item.entries.length === 0 && item.children.length === 0;
+    const empty = item.entries.length === 0 && item.children.length === 0 && item.groundwork.length === 0;
     const t = new vscode.TreeItem(
       item.title,
       empty ? vscode.TreeItemCollapsibleState.None : item.id === "" ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed,
@@ -148,15 +203,19 @@ export class SpecTree implements vscode.TreeDataProvider<SpecNode>, vscode.Dispo
     return t;
   }
 
-  /** The node for what is at `line` in `file`: the entry written there or above it, else its item. */
+  /** The node for what is at `line` in `file`: the entry or groundwork item written there or above it, else its item. */
   nodeAt(state: FolderState, file: string, line: number): SpecNode | undefined {
     for (const item of state.spec.items.values()) {
       if (item.file !== file) continue;
-      let best: Entry | undefined;
-      for (const entry of item.entries) {
-        if (entry.span.start.line <= line && (best === undefined || entry.span.start.line > best.span.start.line)) best = entry;
+      const candidates: { line: number; node: () => SpecNode }[] = [
+        ...item.entries.map((entry) => ({ line: entry.span.start.line, node: () => new EntryNode(state, entry) })),
+        ...item.groundwork.map((g, i) => ({ line: g.range.start.line, node: () => new GroundworkItemNode(state, item, i) })),
+      ];
+      let best: (typeof candidates)[number] | undefined;
+      for (const c of candidates) {
+        if (c.line <= line && (best === undefined || c.line > best.line)) best = c;
       }
-      return best === undefined ? new ItemNode(state, item) : new EntryNode(state, best);
+      return best === undefined ? new ItemNode(state, item) : best.node();
     }
     return undefined;
   }

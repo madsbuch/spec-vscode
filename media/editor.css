@@ -425,6 +425,29 @@ h2 .note {
   font-style: italic;
 }
 
+/* A shared part's groundwork: each item like a requirement, its known ways quieter under it. */
+.groundwork .lead {
+  margin: 6px 0 2px;
+}
+.ways {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+.ways-label {
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.ways ul {
+  margin: 2px 0 0;
+  padding-left: 1.3em;
+}
+.ways li + li {
+  margin-top: 2px;
+}
+
 /* Values. */
 .value-line {
   display: flex;

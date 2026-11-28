@@ -109,6 +109,58 @@ describe("loading", () => {
   });
 });
 
+describe("groundwork", () => {
+  test("a sentence, or its text with known ways, both read as { text, ways }", () => {
+    const s = spec({
+      "index.json": { title: "Root" },
+      "chat/index.json": {
+        title: "Chat",
+        shared: { id: "chat" },
+        groundwork: [
+          "The app has settings the user can open.",
+          { text: "The app has a place for a chat beside the screen.", ways: ["a side panel", "a window of its own"] },
+          { text: "The app's schema changes only through migrations." },
+        ],
+      },
+    });
+    expect(messages(s)).toEqual([]);
+    expect(s.items.get("chat")?.groundwork.map(({ text, ways }) => ({ text, ways }))).toEqual([
+      { text: "The app has settings the user can open.", ways: [] },
+      { text: "The app has a place for a chat beside the screen.", ways: ["a side panel", "a window of its own"] },
+      { text: "The app's schema changes only through migrations.", ways: [] },
+    ]);
+    // Each item knows where it is written, for the outline to follow the cursor.
+    expect(s.items.get("chat")?.groundwork.map((g) => g.range.start.line)).toEqual([6, 7, 14]);
+  });
+
+  test("an item that doesn't fit is reported and left out, the rest still read", () => {
+    const s = spec({
+      "index.json": { title: "Root" },
+      "chat/index.json": {
+        title: "Chat",
+        shared: { id: "chat" },
+        groundwork: ["", "The app has settings.", { text: "With an id.", id: "G-1" }, { text: "No ways.", ways: [] }, { text: "Fine.", ways: ["one"] }, 3],
+      },
+    });
+    expect(s.items.get("chat")?.groundwork.map((g) => g.text)).toEqual(["The app has settings.", "Fine."]);
+    // An empty sentence, a key the format doesn't have, no ways in `ways`, and something that is neither shape.
+    expect(messages(s)).toEqual([
+      "Too small: expected string to have >=1 characters",
+      "Unrecognized key: \"id\"",
+      "Too small: expected array to have >=1 items",
+      "A groundwork item is a sentence, or { \"text\": a sentence, \"ways\": known ways to make it true }.",
+    ]);
+    expect(s.problems.map((p) => p.span.start.line)).toEqual([6, 8, 14, 22]);
+  });
+
+  test("an empty list, or one that isn't a list, is reported", () => {
+    const empty = spec({ "index.json": { title: "Root" }, "chat/index.json": { title: "Chat", shared: { id: "chat" }, groundwork: [] } });
+    expect(messages(empty)).toEqual(["groundwork lists at least one item; leave it out when there is none."]);
+    const notList = spec({ "index.json": { title: "Root" }, "chat/index.json": { title: "Chat", shared: { id: "chat" }, groundwork: "The app has settings." } });
+    expect(messages(notList)).toEqual(["groundwork is a list."]);
+  });
+});
+
 describe("problems", () => {
   test("what the spec checks catch", () => {
     const s = spec({
@@ -171,6 +223,42 @@ describe("problems", () => {
       ".spec/local is the part \"(not shared)\", not \"sync\".",
       "Only what an imported part says can be waived; #OWN-1 is the product's own.",
     ]);
+  });
+
+  test("only a shared part's index.json lists groundwork", () => {
+    const s = spec({
+      "index.json": { title: "Root", groundwork: ["The app has settings."] },
+      "sync/index.json": { title: "Sync", shared: { id: "sync" }, groundwork: ["The app has settings."] },
+      "sync/pairing.json": { title: "Pairing", groundwork: [{ text: "The app has settings." }] },
+    });
+    expect(messages(s)).toEqual(["Only a shared part's index.json lists groundwork.", "Only a shared part's index.json lists groundwork."]);
+    expect(s.problems.map((p) => p.span.file)).toEqual([join(DIR, "index.json"), join(DIR, "sync/pairing.json")]);
+    // Left out where it doesn't belong, shown where it does.
+    expect(s.root.groundwork).toEqual([]);
+    expect(s.items.get("sync/pairing")?.groundwork).toEqual([]);
+    expect(s.items.get("sync")?.groundwork.map((g) => g.text)).toEqual(["The app has settings."]);
+  });
+
+  test("groundwork says what the app is like, not which other part makes it so", () => {
+    const s = spec({
+      "index.json": { title: "Root" },
+      "sync/index.json": { title: "Sync", shared: { id: "sync" }, requirements: [{ id: "sync.SYN-1", text: "Devices sync." }] },
+      "chat/index.json": {
+        title: "Chat",
+        shared: { id: "chat" },
+        groundwork: [
+          "The app uses Sync for its data.",
+          { text: "The app keeps its data in SQLite.", ways: ["as sync.SYN-1 asks", "a second connection"] },
+          "Chat history is kept, and synced across devices.",
+        ],
+      },
+    });
+    expect(messages(s)).toEqual([
+      "Groundwork names the shared part \"sync\". Say what the app must be like instead, so any way of making it true will do.",
+      "Groundwork names the shared part \"sync\". Say what the app must be like instead, so any way of making it true will do.",
+    ]);
+    // On the sentence, and on the way, that name it; its own title is fine.
+    expect(s.problems.map((p) => p.span.start.line)).toEqual([6, 10]);
   });
 
   test("an item's deprecation reaches its entries", () => {

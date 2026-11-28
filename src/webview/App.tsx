@@ -1,14 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ToPage, type ViewState } from "../editor/protocol";
+import { ToPage, type Anchor, type ViewState } from "../editor/protocol";
 import { send, ViewContext } from "./bridge";
 import { AddEntry, RequirementCard, StoryCard, ValueCard } from "./entries";
-import { Banners, cls, DeprecateForm, InlineEdit, JsonButton, RefRow, Text } from "./parts";
+import { Banners, cls, DeprecateForm, Inline, InlineEdit, JsonButton, RefRow, Text } from "./parts";
 
 export function App() {
   const [view, setView] = useState<ViewState>();
   const [missing, setMissing] = useState<string>();
   const [error, setError] = useState<string>();
-  const [reveal, setReveal] = useState<string>();
+  const [reveal, setReveal] = useState<Anchor>();
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<unknown>): void => {
@@ -20,7 +20,7 @@ export function App() {
         setMissing(undefined);
       } else if (message.type === "error") setError(message.message);
       else if (message.type === "missing") setMissing(message.message);
-      else setReveal(message.entryId);
+      else setReveal(message.at);
     };
     window.addEventListener("message", onMessage);
     send({ type: "ready" });
@@ -29,10 +29,10 @@ export function App() {
     };
   }, []);
 
-  // Scroll to an entry the extension asked for, once it is on the page.
+  // Scroll to an entry or groundwork item the extension asked for, once it is on the page.
   useEffect(() => {
     if (reveal === undefined) return;
-    const element = document.getElementById(`entry-${reveal}`);
+    const element = document.getElementById(anchorId(reveal));
     if (element === null) return;
     element.scrollIntoView({ block: "center" });
     const timer = setTimeout(() => {
@@ -62,12 +62,14 @@ export function App() {
           {error}
         </div>
       )}
-      <Page view={view} reveal={reveal} />
+      <Page view={view} reveal={reveal?.kind === "entry" ? reveal.id : undefined} revealGroundwork={reveal?.kind === "groundwork" ? reveal.index : undefined} />
     </ViewContext.Provider>
   );
 }
 
-function Page({ view, reveal }: { view: ViewState; reveal: string | undefined }) {
+const anchorId = (at: Anchor): string => (at.kind === "entry" ? `entry-${at.id}` : `groundwork-${at.index}`);
+
+function Page({ view, reveal, revealGroundwork }: { view: ViewState; reveal: string | undefined; revealGroundwork: number | undefined }) {
   const { item } = view;
   const [deprecating, setDeprecating] = useState(false);
   const itemDeprecated = item.deprecation !== undefined;
@@ -137,6 +139,8 @@ function Page({ view, reveal }: { view: ViewState; reveal: string | undefined })
         {item.description === undefined ? <span className="placeholder">What this part is, and why it exists</span> : <Text className="description" text={item.description} />}
       </InlineEdit>
 
+      <Groundwork groundwork={item.groundwork} revealed={revealGroundwork} />
+
       <Section title="User stories" entries={view.stories} reveal={reveal} add={itemDeprecated ? null : <AddEntry kind="story" count={view.stories.length} />}>
         {(s) => <StoryCard key={s.id} s={s} revealed={reveal === s.id} />}
       </Section>
@@ -194,6 +198,42 @@ function Page({ view, reveal }: { view: ViewState; reveal: string | undefined })
         </section>
       ) : null}
     </main>
+  );
+}
+
+/**
+ * A shared part's groundwork: what a product must already be like before the
+ * part is built, each like a requirement, with the known ways to make it true
+ * quieter under it. Only a shared part has it. Read-only here: it has no id
+ * and nothing refers to it, so *Open as JSON* is where it is edited.
+ */
+function Groundwork({ groundwork, revealed }: { groundwork: ViewState["item"]["groundwork"]; revealed: number | undefined }) {
+  if (groundwork.length === 0) return null;
+  return (
+    <section className="groundwork">
+      <h2>
+        Groundwork
+        <span className="count">{groundwork.length}</span>
+      </h2>
+      <p className="hint lead">What a product must already be like before this part is built.</p>
+      {groundwork.map((g, i) => (
+        <article key={i} id={`groundwork-${i}`} className={cls("entry", revealed === i && "flash")}>
+          <Text className="entry-text" text={g.text} />
+          {g.ways.length > 0 ? (
+            <div className="ways">
+              <div className="ways-label">Known ways</div>
+              <ul>
+                {g.ways.map((way, j) => (
+                  <li key={j}>
+                    <Inline text={way} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </article>
+      ))}
+    </section>
   );
 }
 

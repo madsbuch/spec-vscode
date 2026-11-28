@@ -92,6 +92,17 @@ export const Import = z.object({
   waived: z.array(z.object({ ref: z.string().min(1), reason: z.string().optional() })).optional(),
 });
 
+/**
+ * What a product must already be like before a shared part is built: a
+ * sentence, or the sentence as `text` with known ways to make it true. Read as
+ * `{ text, ways }` either way. It has no id; nothing refers to it.
+ */
+export const Groundwork = z
+  .union([z.string().min(1), z.strictObject({ text: z.string().min(1), ways: z.array(z.string().min(1)).min(1).optional() })], {
+    error: "A groundwork item is a sentence, or { \"text\": a sentence, \"ways\": known ways to make it true }.",
+  })
+  .transform((g) => (typeof g === "string" ? { text: g, ways: [] } : { text: g.text, ways: g.ways ?? [] }));
+
 export type Level = z.infer<typeof Level>;
 export type Scalar = z.infer<typeof Scalar>;
 export type Deprecation = z.infer<typeof Deprecation>;
@@ -101,6 +112,7 @@ export type Value = z.infer<typeof Value>;
 export type Figure = z.infer<typeof Figure>;
 export type Shared = z.infer<typeof Shared>;
 export type Import = z.infer<typeof Import>;
+export type Groundwork = z.infer<typeof Groundwork>;
 
 export type JsonPath = (string | number)[];
 
@@ -132,6 +144,8 @@ export interface ItemDoc {
   readonly requirements: readonly Listed<Requirement>[];
   readonly values: readonly Listed<Value>[];
   readonly imports: readonly Listed<Import>[];
+  /** Undefined when the file doesn't list it, so that listing it where it doesn't belong can be told apart from not listing it. */
+  readonly groundwork: readonly Listed<Groundwork>[] | undefined;
 }
 
 export interface ParsedFile {
@@ -185,6 +199,11 @@ export function parseItemFile(text: string): ParsedFile {
     });
   };
 
+  const groundwork = raw.groundwork === undefined ? undefined : list("groundwork", Groundwork);
+  if (Array.isArray(raw.groundwork) && raw.groundwork.length === 0) {
+    issues.push({ path: ["groundwork"], message: "groundwork lists at least one item; leave it out when there is none." });
+  }
+
   const title = field("title", z.string().min(1));
   if (title === undefined && object.success) issues.push({ path: [], message: "An item has a title." });
   return {
@@ -203,6 +222,7 @@ export function parseItemFile(text: string): ParsedFile {
       requirements: list("requirements", Requirement),
       values: list("values", Value),
       imports: list("imports", Import),
+      groundwork,
     },
   };
 }

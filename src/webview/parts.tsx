@@ -6,7 +6,7 @@ import { edit, send, useForm, useView } from "./bridge";
 export const cls = (...names: (string | false | undefined)[]): string => names.filter((n) => n !== false && n !== undefined && n !== "").join(" ");
 
 /** Inline text: `backticks` are code, and a named value shows what it is. */
-function Inline({ text }: { text: string }) {
+export function Inline({ text }: { text: string }) {
   const { valueNames } = useView();
   const parts = text.split(/`([^`]+)`/);
   return (

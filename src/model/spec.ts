@@ -31,6 +31,14 @@ export interface Problem {
   readonly severity: "error" | "warning";
 }
 
+/** What a product must already be like before a shared part is built, with known ways to make it true. */
+export interface GroundworkItem {
+  readonly text: string;
+  readonly ways: readonly string[];
+  /** The whole item in the file. */
+  readonly range: Span;
+}
+
 export interface SpecItem {
   /** Its path in `.spec` without `.json`; a folder's `index.json` is the folder; the root is "". */
   readonly id: string;
@@ -44,6 +52,8 @@ export interface SpecItem {
   /** The logo's absolute path, when it is there. */
   readonly logo: string | undefined;
   readonly figures: readonly Figure[];
+  /** A shared part's groundwork; on any other item it is a problem, and left out here. */
+  readonly groundwork: readonly GroundworkItem[];
   /** Whether it is a folder's `index.json`. */
   readonly folder: boolean;
   /** The top-level folder it is in, "" for the root and files at the top. */
@@ -156,6 +166,7 @@ export function loadSpec(dir: string, files: readonly SpecFile[], exists: (path:
   const valueSets: { ref: PendingRef; value: Scalar; dark: string | undefined; reason: string | undefined; at: string }[] = [];
   const figureChecks: { item: SpecItem; src: string; span: Span }[] = [];
   const historyChecks: { entry: Entry; requirement: Requirement }[] = [];
+  const groundworkChecks: { item: SpecItem; text: string; span: Span }[] = [];
 
   const sorted = [...files].filter((f) => f.path.endsWith(".json")).sort((a, b) => a.path.localeCompare(b.path));
   for (const file of sorted) {
@@ -180,6 +191,7 @@ export function loadSpec(dir: string, files: readonly SpecFile[], exists: (path:
     }
 
     const folder = rel === "index.json" || rel.endsWith("/index.json");
+    const sharedPart = doc.shared !== undefined && folder && id !== "" && !id.includes("/");
     const item: SpecItem = {
       id,
       file: file.path,
@@ -191,6 +203,7 @@ export function loadSpec(dir: string, files: readonly SpecFile[], exists: (path:
       shared: doc.shared,
       logo: doc.shared?.logo !== undefined && exists(join(dir, doc.shared.logo)) ? join(dir, doc.shared.logo) : undefined,
       figures: doc.figures.map((f) => f.value),
+      groundwork: sharedPart ? (doc.groundwork ?? []).map((g) => ({ text: g.value.text, ways: g.value.ways, range: whole(["groundwork", g.index]) })) : [],
       folder,
       part: id.includes("/") || folder ? partOf(id) : "",
       titleSpan: span(["title"]),
@@ -201,7 +214,7 @@ export function loadSpec(dir: string, files: readonly SpecFile[], exists: (path:
     items.set(id, item);
 
     if (doc.shared !== undefined) {
-      if (!folder || id === "" || id.includes("/")) {
+      if (!sharedPart) {
         problems.push({ span: span(["shared"]), message: "Only a shared part's own index.json, at the top of .spec, has shared.", severity: "error" });
       } else {
         if (doc.shared.logo !== undefined && item.logo === undefined) {
@@ -210,6 +223,17 @@ export function loadSpec(dir: string, files: readonly SpecFile[], exists: (path:
         if (slug(item.title) !== id) {
           problems.push({ span: item.titleSpan, message: `A shared part's folder is named after its title, "${item.title}": ${slug(item.title)}.`, severity: "warning" });
         }
+      }
+    }
+    // Groundwork is what the app must be like before a shared part is built, so only a shared part has it.
+    if (doc.groundwork !== undefined && !sharedPart) {
+      problems.push({ span: span(["groundwork"]), message: "Only a shared part's index.json lists groundwork.", severity: "error" });
+    }
+    if (sharedPart) {
+      for (const { index, value: g } of doc.groundwork ?? []) {
+        // A sentence on its own has no "text"; its place is then the sentence.
+        groundworkChecks.push({ item, text: g.text, span: span(["groundwork", index, "text"]) });
+        g.ways.forEach((way, i) => groundworkChecks.push({ item, text: way, span: span(["groundwork", index, "ways", i]) }));
       }
     }
     for (const f of doc.figures) figureChecks.push({ item, src: f.value.src, span: span(["figures", f.index, "src"]) });
@@ -289,6 +313,7 @@ export function loadSpec(dir: string, files: readonly SpecFile[], exists: (path:
     shared: undefined,
     logo: undefined,
     figures: [],
+    groundwork: [],
     folder: true,
     part: "",
     titleSpan: { file: rootFile, start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
@@ -367,6 +392,22 @@ export function loadSpec(dir: string, files: readonly SpecFile[], exists: (path:
       problems.push({
         span: entry.span,
         message: `At version ${requirement.version ?? 1}, its history holds versions [${expected}], not [${versions}].`,
+        severity: "error",
+      });
+    }
+  }
+  // Groundwork says what the app must be like, never which part makes it so: a
+  // product may make it true some other way. A part is named by its title, or
+  // by its permanent id with a dot, as its ids start.
+  const sharedParts = [...items.values()].flatMap((i) => (i.shared === undefined || i.parent !== root || !i.folder ? [] : [{ item: i, id: i.shared.id }]));
+  const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const names = sharedParts.map((p) => ({ ...p, name: new RegExp(`\\b(?:${escapeRegExp(p.item.title)}|${escapeRegExp(p.id)}\\.)`) }));
+  for (const { item, text, span } of groundworkChecks) {
+    for (const other of names) {
+      if (other.item === item || !other.name.test(text)) continue;
+      problems.push({
+        span,
+        message: `Groundwork names the shared part "${other.id}". Say what the app must be like instead, so any way of making it true will do.`,
         severity: "error",
       });
     }

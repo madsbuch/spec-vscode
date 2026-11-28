@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import type { Citation } from "./model/citations";
 import type { Span } from "./model/position";
 import type { Deprecation } from "./model/schemas";
-import { breadcrumb, deprecationOf, formatValue, refsTo, waiverOf, type Entry, type Ref, type SpecItem } from "./model/spec";
+import { breadcrumb, deprecationOf, formatValue, refsTo, waiverOf, type Entry, type GroundworkItem, type Ref, type SpecItem } from "./model/spec";
 import type { FolderState, SpecWorkspace } from "./workspace";
 
 export const toRange = (span: Span): vscode.Range =>
@@ -134,6 +134,17 @@ export function describeEntry(ws: SpecWorkspace, state: FolderState, entry: Entr
       const date = h.date === undefined ? "" : `, until ${h.date}`;
       md.appendMarkdown(`\n- *v${h.version}${date}:* ${h.text}${h.reason === undefined ? "" : ` (${h.reason})`}`);
     }
+  }
+  return md;
+}
+
+/** A groundwork item, with the known ways to make it true. */
+export function describeGroundwork(g: GroundworkItem): vscode.MarkdownString {
+  const md = trusted();
+  md.appendMarkdown(`**Groundwork**  \n${g.text}`);
+  if (g.ways.length > 0) {
+    md.appendMarkdown("\n\n**Known ways:**\n");
+    for (const way of g.ways) md.appendMarkdown(`\n- ${way}`);
   }
   return md;
 }

@@ -21,11 +21,16 @@ product specs, and shared specs like [spec-repo](https://github.com/madsbuch/spe
   Edits go through the file's text, so undo, save, git and anyone else
   editing the file keep working. *Open as JSON* (in the editor's title bar)
   shows the file beside it; *Open in Spec Editor* goes back.
+
+  A shared part's page starts with its *groundwork*: what a product must
+  already be like before the part is built, each with its known ways to make
+  it true. It is shown, not edited in place; *Open as JSON* edits it.
 - **Outline.** A *Spec* view in the activity bar lists the items in their
-  order, each with its user stories, requirements and values. Shared parts show
-  their logo. In a product, an imported part's waived requirements are marked,
-  and values the product sets differently show both. The outline follows the
-  cursor in a spec file.
+  order, each with its user stories, requirements and values, and a shared
+  part's groundwork, folded, before them. Shared parts show their logo. In a
+  product, an imported part's waived requirements are marked, and values the
+  product sets differently show both. The outline follows the cursor in a spec
+  file.
 - **Coverage.** Once the code cites the spec (`// Spec: SYN-5, SYN-6`), each
   requirement shows whether anything cites it, each item shows how many of its
   requirements are cited, and a code lens above each requirement in the JSON
@@ -38,7 +43,8 @@ product specs, and shared specs like [spec-repo](https://github.com/madsbuch/spe
   panel, as you type: ids used twice, references that lead nowhere, a story
   naming something that isn't a requirement, a version without its history,
   missing figures and logos, and the rules for shared parts (the namespace, the
-  folder named after the title, referring only to itself). In the code: a
+  folder named after the title, referring only to itself, groundwork only on
+  its index.json and naming no other part). In the code: a
   citation of an id the spec doesn't have, of a deprecated or waived
   requirement, of an older version, or of something that isn't a requirement.
 
@@ -65,7 +71,7 @@ The files searched are set by `specExplorer.citationExtensions` and
 ```sh
 bun install
 bun run package           # builds, then writes spec-vscode-<version>.vsix
-code --install-extension spec-vscode-0.1.0.vsix
+code --install-extension "spec-vscode-$(node -p "require('./package.json').version").vsix"
 ```
 
 Or in VS Code: *Extensions → ⋯ → Install from VSIX…*. To update, raise

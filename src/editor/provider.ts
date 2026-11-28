@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 import { toRange } from "../describe";
 import type { SpecWorkspace } from "../workspace";
 import { applyOp, diffRange } from "./edits";
-import { ToExtension, type ToPage } from "./protocol";
+import { entryAnchor, ToExtension, type Anchor, type ToPage } from "./protocol";
 import { buildState } from "./view";
 
 export const VIEW_TYPE = "specExplorer.itemEditor";
@@ -21,7 +21,7 @@ interface Panel {
   readonly panel: vscode.WebviewPanel;
   readonly document: vscode.TextDocument;
   ready: boolean;
-  reveal: string | undefined;
+  reveal: Anchor | undefined;
 }
 
 export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
@@ -33,15 +33,15 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
     private readonly log: vscode.OutputChannel,
   ) {}
 
-  /** Opens an item file in the spec editor, scrolled to an entry if one is named. */
-  async open(file: string, entryId?: string): Promise<void> {
+  /** Opens an item file in the spec editor, scrolled to an entry or groundwork item if one is named. */
+  async open(file: string, at?: Anchor): Promise<void> {
     const uri = vscode.Uri.file(file);
     const existing = [...this.panels].find((p) => p.document.uri.fsPath === file);
-    if (existing !== undefined && entryId !== undefined) existing.reveal = entryId;
+    if (existing !== undefined && at !== undefined) existing.reveal = at;
     await vscode.commands.executeCommand("vscode.openWith", uri, VIEW_TYPE);
     const opened = existing ?? [...this.panels].find((p) => p.document.uri.fsPath === file);
     if (opened === undefined) return;
-    if (entryId !== undefined) opened.reveal = entryId;
+    if (at !== undefined) opened.reveal = at;
     this.flushReveal(opened);
   }
 
@@ -95,7 +95,7 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
 
   private flushReveal(entry: Panel): void {
     if (!entry.ready || entry.reveal === undefined) return;
-    this.send(entry, { type: "reveal", entryId: entry.reveal });
+    this.send(entry, { type: "reveal", at: entry.reveal });
     entry.reveal = undefined;
   }
 
@@ -128,7 +128,7 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
         return;
       }
       case "open":
-        await this.open(message.file, message.entryId);
+        await this.open(message.file, entryAnchor(message.entryId));
         return;
       case "openCode":
         await vscode.window.showTextDocument(vscode.Uri.file(message.file), {

@@ -121,6 +121,8 @@ export const ViewState = z.object({
     coverage: z.object({ cited: z.number(), total: z.number() }).optional(),
     breadcrumb: z.array(z.object({ title: z.string(), file: z.string() })),
     figures: z.array(z.object({ src: z.string(), alt: z.string().optional(), caption: z.string().optional() })),
+    /** A shared part's groundwork: what a product must already be like before the part is built. */
+    groundwork: z.array(z.object({ text: z.string(), ways: z.array(z.string()) })),
     related: z.array(RefView),
     incoming: z.array(RefView),
     problems: z.array(z.object({ message: z.string(), line: z.number(), error: z.boolean() })),
@@ -136,6 +138,15 @@ export const ViewState = z.object({
   valueNames: z.record(z.string(), z.string()),
 });
 export type ViewState = z.infer<typeof ViewState>;
+
+/** A place on the page to scroll to: an entry by its id, or a groundwork item, which has no id, by its place in the list. */
+export const Anchor = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("entry"), id: z.string().min(1) }),
+  z.object({ kind: z.literal("groundwork"), index: z.number().int().min(0) }),
+]);
+export type Anchor = z.infer<typeof Anchor>;
+
+export const entryAnchor = (id: string | undefined): Anchor | undefined => (id === undefined ? undefined : { kind: "entry", id });
 
 /** What an edit is about: the item itself, or one of its entries by id. */
 export const Subject = z.union([
@@ -180,7 +191,7 @@ export type ToExtension = z.infer<typeof ToExtension>;
 
 export const ToPage = z.discriminatedUnion("type", [
   ViewState,
-  z.object({ type: z.literal("reveal"), entryId: z.string() }),
+  z.object({ type: z.literal("reveal"), at: Anchor }),
   z.object({ type: z.literal("error"), message: z.string() }),
   z.object({ type: z.literal("missing"), message: z.string() }),
 ]);
