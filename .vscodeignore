@@ -1,0 +1,7 @@
+**
+!dist/extension.cjs
+!dist/editor.js
+!media/**
+!package.json
+!README.md
+.vscode-test/**

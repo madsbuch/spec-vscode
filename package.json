@@ -1,0 +1,249 @@
+{
+  "name": "spec-vscode",
+  "displayName": "Spec Explorer",
+  "description": "Browse a .spec folder, see which requirements the code cites, and move between the two.",
+  "version": "0.2.0",
+  "publisher": "madsbuch",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/madsbuch/spec-vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "workspaceContains:.spec/index.json"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "spec",
+          "title": "Spec",
+          "icon": "media/spec.svg"
+        }
+      ]
+    },
+    "views": {
+      "spec": [
+        {
+          "id": "specExplorer.outline",
+          "name": "Outline",
+          "icon": "media/spec.svg",
+          "contextualTitle": "Spec"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "specExplorer.outline",
+        "contents": "No .spec folder with an index.json in this workspace.\n[Read about the spec format](https://github.com/madsbuch/better-github/blob/main/spec-llms.txt)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "specExplorer.refresh",
+        "title": "Reload",
+        "category": "Spec",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "specExplorer.goToId",
+        "title": "Go to Id…",
+        "category": "Spec",
+        "icon": "$(search)"
+      },
+      {
+        "command": "specExplorer.copyId",
+        "title": "Copy Id",
+        "category": "Spec"
+      },
+      {
+        "command": "specExplorer.findCitations",
+        "title": "Find Citations in Code",
+        "category": "Spec",
+        "icon": "$(references)"
+      },
+      {
+        "command": "specExplorer.openAsJson",
+        "title": "Open as JSON",
+        "category": "Spec",
+        "icon": "$(json)"
+      },
+      {
+        "command": "specExplorer.openInSpecEditor",
+        "title": "Open in Spec Editor",
+        "category": "Spec",
+        "icon": "$(book)"
+      },
+      {
+        "command": "specExplorer.reveal",
+        "title": "Show in Spec Editor",
+        "category": "Spec"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "specExplorer.goToId",
+          "when": "view == specExplorer.outline",
+          "group": "navigation@1"
+        },
+        {
+          "command": "specExplorer.refresh",
+          "when": "view == specExplorer.outline",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "specExplorer.findCitations",
+          "when": "view == specExplorer.outline && viewItem == requirement",
+          "group": "inline"
+        },
+        {
+          "command": "specExplorer.findCitations",
+          "when": "view == specExplorer.outline && viewItem =~ /^(requirement|story|value)$/",
+          "group": "1_spec@1"
+        },
+        {
+          "command": "specExplorer.copyId",
+          "when": "view == specExplorer.outline && viewItem =~ /^(requirement|story|value)$/",
+          "group": "1_spec@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "specExplorer.copyId",
+          "when": "false"
+        },
+        {
+          "command": "specExplorer.findCitations",
+          "when": "false"
+        },
+        {
+          "command": "specExplorer.reveal",
+          "when": "false"
+        },
+        {
+          "command": "specExplorer.openAsJson",
+          "when": "activeCustomEditorId == specExplorer.itemEditor"
+        },
+        {
+          "command": "specExplorer.openInSpecEditor",
+          "when": "resourceExtname == .json && resourcePath =~ /[\\\\/]\\.spec[\\\\/]/"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "specExplorer.openAsJson",
+          "when": "activeCustomEditorId == specExplorer.itemEditor",
+          "group": "navigation"
+        },
+        {
+          "command": "specExplorer.openInSpecEditor",
+          "when": "activeEditor == workbench.editors.files.textFileEditor && resourceExtname == .json && resourcePath =~ /[\\\\/]\\.spec[\\\\/]/",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Spec Explorer",
+      "properties": {
+        "specExplorer.citationExtensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "ts",
+            "tsx",
+            "js",
+            "jsx",
+            "mjs",
+            "cjs",
+            "rs",
+            "kt",
+            "kts",
+            "swift",
+            "java",
+            "go",
+            "py",
+            "rb",
+            "c",
+            "h",
+            "cc",
+            "cpp",
+            "cs",
+            "sql",
+            "sh"
+          ],
+          "markdownDescription": "File extensions searched for `Spec: ID` citations."
+        },
+        "specExplorer.citationExcludeFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "node_modules",
+            "target",
+            "dist",
+            "out",
+            "build",
+            ".git"
+          ],
+          "description": "Folders, by name, never searched for citations."
+        },
+        "specExplorer.codeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show above each requirement in a spec file how often the code cites it."
+        }
+      }
+    },
+    "customEditors": [
+      {
+        "viewType": "specExplorer.itemEditor",
+        "displayName": "Spec Editor",
+        "selector": [
+          {
+            "filenamePattern": "**/.spec/**/*.json"
+          }
+        ],
+        "priority": "default"
+      }
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "bundle": "bun build src/extension.ts --outdir dist --entry-naming [name].cjs --target node --format cjs --external vscode --sourcemap=linked && bun build src/webview/main.tsx --outdir dist --entry-naming editor.js --target browser --format esm --production --sourcemap=linked",
+    "build": "bun run typecheck && bun run lint && bun run bundle",
+    "watch": "bun build src/extension.ts --outdir dist --entry-naming [name].cjs --target node --format cjs --external vscode --sourcemap=linked --watch",
+    "test": "bun test",
+    "vscode:prepublish": "bun run build",
+    "package": "vsce package --no-dependencies --skip-license"
+  },
+  "dependencies": {
+    "jsonc-parser": "^3.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/vscode": "1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "eslint": "^10.15.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.72.2"
+  }
+}
